@@ -210,12 +210,25 @@ CATCH_TEST_CASE("C API Dynamic Index", "[c_api][index][dynamic]") {
     }
 
     CATCH_SECTION("Dynamic Index Reuses Consolidated Slots") {
-        // One data block exactly fits the initial index; appending after consolidation
+        // One 4 KiB block exactly fits the initial index; appending after consolidation
         // would allocate another block, while reusing deleted slots must not grow storage.
+        const size_t reuse_num_vectors = 32;
         const size_t reuse_block_size_bytes =
-            NUM_VECTORS * DIMENSION * sizeof(float);
+            reuse_num_vectors * DIMENSION * sizeof(float);
+        std::vector<float> reuse_data;
+        std::vector<size_t> reuse_ids(reuse_num_vectors);
+        generate_test_data(reuse_data, reuse_num_vectors, DIMENSION);
+        for (size_t i = 0; i < reuse_num_vectors; ++i) {
+            reuse_ids[i] = i;
+        }
+
         svs_index_h index = svs_index_build_dynamic(
-            builder, data.data(), ids.data(), NUM_VECTORS, reuse_block_size_bytes, error
+            builder,
+            reuse_data.data(),
+            reuse_ids.data(),
+            reuse_num_vectors,
+            reuse_block_size_bytes,
+            error
         );
         CATCH_REQUIRE(index != nullptr);
         CATCH_REQUIRE(svs_error_ok(error));
