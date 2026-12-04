@@ -1530,6 +1530,7 @@ bool filter_below_threshold(void* self, size_t id) {
 // Estimated selectivity callbacks (conservative estimates below true rates).
 float filter_rate_odd(void* /*self*/) { return 0.4f; }
 float filter_rate_low(void* /*self*/) { return 0.05f; }
+float filter_rate_none(void* /*self*/) { return 0.0f; }
 
 } // namespace
 
@@ -1680,6 +1681,73 @@ CATCH_TEST_CASE("C API Filtered Search topK", "[c_api][index][search][filter]") 
         }
         // The restrictive filter still has plenty of matching vectors, so the search must
         // return at least some valid neighbors.
+        CATCH_REQUIRE(total_found > 0);
+
+        svs_search_results_free(&results);
+        svs_search_params_free(search_params);
+        svs_index_free(index);
+        svs_index_builder_free(builder);
+        svs_algorithm_free(algorithm);
+        svs_error_free(error);
+    }
+
+    CATCH_SECTION("Unknown filter rate (0.0)") {
+        svs_error_h error = svs_error_create();
+
+        svs_algorithm_h algorithm = svs_algorithm_create_vamana(16, 32, 50, error);
+        CATCH_REQUIRE(algorithm != nullptr);
+
+        svs_index_builder_h builder = svs_index_builder_create(
+            SVS_DISTANCE_METRIC_EUCLIDEAN, DIMENSION, algorithm, error
+        );
+        CATCH_REQUIRE(builder != nullptr);
+
+        bool success = svs_index_builder_set_threadpool(
+            builder, SVS_THREADPOOL_KIND_NATIVE, NUM_THREADS, error
+        );
+        CATCH_REQUIRE(success);
+
+        svs_index_h index = svs_index_build(builder, data.data(), NUM_VECTORS, error);
+        CATCH_REQUIRE(index != nullptr);
+        CATCH_REQUIRE(svs_error_ok(error));
+
+        svs_search_params_h search_params = svs_search_params_create_vamana(100, error);
+        CATCH_REQUIRE(search_params != nullptr);
+
+        size_t max_valid_id = NUM_VECTORS / 10;
+        svs_id_filter_interface_ops unknown_ops =
+            SVS_INIT_ID_FILTER_OPS(filter_below_threshold, filter_rate_none);
+        svs_id_filter_interface id_filter = SVS_MAKE_INTERFACE(&max_valid_id, unknown_ops);
+
+        svs_search_results_t results = SVS_INIT_SEARCH_RESULTS();
+        CATCH_REQUIRE(svs_index_search_topk(
+            index,
+            queries.data(),
+            NUM_QUERIES,
+            K,
+            &results,
+            search_params,
+            &id_filter,
+            error
+        ));
+        CATCH_REQUIRE(svs_error_ok(error));
+        CATCH_REQUIRE(results.num_queries == NUM_QUERIES);
+
+        size_t total_found = 0;
+        for (size_t q = 0; q < NUM_QUERIES; ++q) {
+            const size_t* indices = nullptr;
+            const float* distances = nullptr;
+            size_t num_neighbors = 0;
+            svs_search_results_row(&results, q, &indices, &distances, &num_neighbors);
+            CATCH_REQUIRE(num_neighbors <= K);
+            for (size_t j = 0; j < num_neighbors; ++j) {
+                if (indices[j] != static_cast<size_t>(-1)) {
+                    CATCH_REQUIRE(indices[j] < max_valid_id);
+                    CATCH_REQUIRE(std::isfinite(distances[j]));
+                    ++total_found;
+                }
+            }
+        }
         CATCH_REQUIRE(total_found > 0);
 
         svs_search_results_free(&results);
