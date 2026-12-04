@@ -213,7 +213,7 @@ std::vector<size_t> filtered_topk_search(
                         }
                     }
                 }
-                // A non-positive hint disables this cutoff, so exhaustion may return partial results.
+                // A non-positive filter_rate disables this cutoff; exhaustion can return partial results.
                 if (found < num_neighbors &&
                     !hit_rate_sufficient(total_checked, found, filter_rate)) {
                     found = 0;
