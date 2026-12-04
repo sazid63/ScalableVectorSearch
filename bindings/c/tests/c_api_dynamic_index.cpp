@@ -209,6 +209,55 @@ CATCH_TEST_CASE("C API Dynamic Index", "[c_api][index][dynamic]") {
         svs_index_free(index);
     }
 
+    CATCH_SECTION("Dynamic Index Reuses Consolidated Slots") {
+        // One data block exactly fits the initial index; appending after consolidation
+        // would allocate another block, while reusing deleted slots must not grow storage.
+        const size_t reuse_block_size = NUM_VECTORS * DIMENSION;
+        svs_index_h index = svs_index_build_dynamic(
+            builder, data.data(), ids.data(), NUM_VECTORS, reuse_block_size, error
+        );
+        CATCH_REQUIRE(index != nullptr);
+        CATCH_REQUIRE(svs_error_ok(error));
+
+        size_t ids_to_delete[] = {0, 1};
+        size_t deleted_count = 0;
+        CATCH_REQUIRE(svs_index_dynamic_delete_points(
+            index, ids_to_delete, 2, &deleted_count, error
+        ));
+        CATCH_REQUIRE(deleted_count == 2);
+        CATCH_REQUIRE(svs_error_ok(error));
+
+        CATCH_REQUIRE(svs_index_dynamic_consolidate(index, error));
+        CATCH_REQUIRE(svs_error_ok(error));
+
+        svs_memory_breakdown_t before_add = SVS_INIT_MEMORY_BREAKDOWN();
+        CATCH_REQUIRE(svs_index_get_memory_breakdown(index, &before_add, error));
+        CATCH_REQUIRE(svs_error_ok(error));
+
+        std::vector<float> new_data;
+        generate_test_data(new_data, 2, DIMENSION);
+        size_t added_count = 0;
+        CATCH_REQUIRE(svs_index_dynamic_add_points(
+            index, new_data.data(), ids_to_delete, 2, &added_count, error
+        ));
+        CATCH_REQUIRE(added_count == 2);
+        CATCH_REQUIRE(svs_error_ok(error));
+
+        svs_memory_breakdown_t after_add = SVS_INIT_MEMORY_BREAKDOWN();
+        CATCH_REQUIRE(svs_index_get_memory_breakdown(index, &after_add, error));
+        CATCH_REQUIRE(svs_error_ok(error));
+        CATCH_REQUIRE(after_add.data_bytes == before_add.data_bytes);
+        CATCH_REQUIRE(after_add.graph_bytes == before_add.graph_bytes);
+
+        for (size_t i = 0; i < 2; ++i) {
+            bool has_id = false;
+            CATCH_REQUIRE(svs_index_dynamic_has_id(index, ids_to_delete[i], &has_id, error));
+            CATCH_REQUIRE(has_id);
+        }
+
+        svs_index_free(index);
+    }
+
     CATCH_SECTION("Dynamic Index Consolidate") {
         svs_index_h index = svs_index_build_dynamic(
             builder, data.data(), ids.data(), NUM_VECTORS, BLOCK_SIZE, error
