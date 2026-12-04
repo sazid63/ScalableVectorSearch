@@ -503,10 +503,11 @@ class MutableVamanaIndex {
         if (status_.size() != data_.size()) {
             throw ANNEXCEPTION("Status size does not match data size");
         }
-        // TODO: There is the logical error in the add_points() method that needs to be
-        // addressed to make the following code correct:
-        // first_empty_ = std::find(status_.begin(), status_.end(), SlotMetadata::Empty)
-        //                - status_.begin();
+        // Serialized status can already contain reusable slots. add_points() starts from
+        // first_empty_ by default, so initialize it once rather than rescanning on each add.
+        first_empty_ = static_cast<size_t>(
+            std::find(status_.begin(), status_.end(), SlotMetadata::Empty) - status_.begin()
+        );
     }
 
     ///// Scratchspace
@@ -1239,10 +1240,12 @@ class MutableVamanaIndex {
             check_is_deleted
         );
 
-        // After consolidation - set all `Deleted` slots to `Empty`.
-        for (auto& status : status_) {
-            if (status == SlotMetadata::Deleted) {
-                status = SlotMetadata::Empty;
+        // add_points() starts at first_empty_ by default; keep that cursor at the first
+        // slot made reusable here so the C API does not grow storage after consolidation.
+        for (size_t i = 0; i < status_.size(); ++i) {
+            if (status_[i] == SlotMetadata::Deleted) {
+                status_[i] = SlotMetadata::Empty;
+                first_empty_ = std::min(first_empty_, i);
             }
         }
     }
