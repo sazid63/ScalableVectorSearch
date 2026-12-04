@@ -213,8 +213,7 @@ std::vector<size_t> filtered_topk_search(
                         }
                     }
                 }
-                // TODO: clarify the contract here - should we return partial or no
-                // result if the hit rate is too low
+                // A non-positive hint disables this cutoff, so exhaustion may return partial results.
                 if (found < num_neighbors &&
                     !hit_rate_sufficient(total_checked, found, filter_rate)) {
                     found = 0;
